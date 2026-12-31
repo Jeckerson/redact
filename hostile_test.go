@@ -29,6 +29,7 @@ func TestString_NoTextTakesLong(t *testing.T) {
 		"password={\"", "password:'", "password=\\\"", "<password>", "<password", "<a>", ">", "=", ":", "a a a a=", "a.", "_", "1 ", "4111 ", "4", "eyJ",
 		"eyJaaaaaaaa.", "-----BEGIN PRIVATE KEY-----", "-----BEGIN ", "Bearer ", "Basic AAAAAAAA", "Authorization: Digest ", "xoxb-", "«[REDACTED:",
 		"\\n", "\\", "\"", "ghs_",
+		"`password=", "`password:`", "password={{", "password={{a}}", "password={{a}} ", "password=${", "password=${a}", "password=${{ a", "password=$a->", "password=*",
 		"code=", "code:", "code={", "code=[\"", "code=digest a=1 ", "state=\"a", "state=\\\"", "sig='", "<code>", "<code >", "code=a1:",
 	} {
 		// The clock is not exact, so it has to happen three times in a row.

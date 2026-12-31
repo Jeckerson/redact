@@ -75,6 +75,9 @@ Masking a text twice gives the same result as masking it once.
 ## What is not masked
 
 - **A secret that nothing points to.** "My password is hunter2" stays as it is.
+- **A reference in a text**, because it says where the secret is and not what it is:
+  `${{ secrets.API_TOKEN }}`, `{{ token }}`, `${DB_PASSWORD}`, `$config->password`.
+  `$NAME` and `<name>` are masked, because real passwords look like that too.
 - **Names, e-mail addresses, phone numbers** and other personal data.
 - **Secrets in a language you did not add.** The built-in names are English.
 - **A URL password that starts with digits and a slash**, as in `app:12/x@db`. It

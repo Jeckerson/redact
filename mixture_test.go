@@ -16,6 +16,7 @@ var fragments = []string{
 	"=", ":", "=>", ":=", "::", ">", "<", "</", "<password>", "</password>", "<code>", "<![CDATA[", "]]>",
 	`"`, `'`, "`", `\`, `\"`, `\n`, "\n", " ", " ", " ", ",", ";", "&", "?", "/", "_", "-", ".", "(", ")", "{", "}", "[", "]", `""`,
 	"Bearer", "Basic", "Digest", "bearer ", "a=b", "dXNlcjpodW50ZXIy", "://", "//", "@", "@tcp(", "postgres", "app", "db:5432",
+	"${{", "{{", "}}", "${", "${{ secrets.X }}", "{{x}}", "${X}", "$x->", "->", "$", "`password=", "**", "...", "…",
 	"4111 1111 1111 1111", "411111111111 1111", "378282246310005", "123", "1761649100001", "«", "]»", "«[REDACTED:", "«[REDACTED:secret]»",
 	"-----BEGIN ", "PRIVATE KEY-----", "-----END ", "eyJ", "sk-ant-", fakeNonce, fakeJWT, fakeGitHub, fakeGitHubApp, fakeGitLab, fakeAtlassian,
 	fakeSlack, fakeSlackHook, fakeAWS, fakeAzure, fakeStripe, fakeOpenAI, fakeAnthropic, fakeGoogle, fakeNPM,
