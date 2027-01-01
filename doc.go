@@ -25,7 +25,8 @@
 // # What is not masked
 //
 // The rules look for a name, a format or a place. A secret that has none of them
-// is not found: "my password is hunter2" stays as it is. Names, e-mail addresses
+// is not found: "my password is hunter2" stays as it is. A text that says where a secret
+// is, such as ${{ secrets.API_TOKEN }}, stays too. Names, e-mail addresses
 // and phone numbers are not secrets here, and are left alone.
 //
 // Treat this package as a second line of defence. The first one is not to log or

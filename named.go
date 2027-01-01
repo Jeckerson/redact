@@ -2,6 +2,7 @@ package redact
 
 import (
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -38,8 +39,7 @@ func (r *Redactor) maskNamed(s string) string {
 		} else {
 			name, start = nameBefore(s, at)
 		}
-		// "https://token:x@host" belongs to maskURLs.
-		if name == "" || s[at] == ':' && strings.HasSuffix(s[:start], "//") {
+		if name == "" || !tag && isUserOfURL(s, start, name, at) {
 			continue
 		}
 		meaning := r.senseOf(name)
@@ -67,7 +67,7 @@ func (r *Redactor) maskNamed(s string) string {
 		default:
 			v = valueAfter(s, start, name, at)
 		}
-		if isLiteral(s[v.start:v.end]) {
+		if text := s[v.start:v.end]; isLiteral(text) || isReference(text) {
 			continue
 		}
 		label := meaning.label
@@ -83,6 +83,13 @@ func (r *Redactor) maskNamed(s string) string {
 	}
 	out.WriteString(s[done:])
 	return out.String()
+}
+
+// isUserOfURL reports whether a name is the user or the host in a URL. A password behind it,
+// as in https://token:x@host, belongs to maskURLs.
+func isUserOfURL(s string, start int, name string, at int) bool {
+	return s[at] == ':' && strings.HasSuffix(s[:start], "://") &&
+		strings.IndexByte(name, ' ') < 0 && at+1 < len(s) && !isBlank(s[at+1])
 }
 
 // nameBefore reads the name that ends before the separator at s[at], and where it
@@ -152,10 +159,11 @@ func tagBefore(s string, at int) string {
 // These limit how far a loop looks for something that may not be there. Without them, a
 // text made for it would send the loop to its end again and again.
 const (
-	maxTag     = 1 << 10
-	maxBracket = 1 << 12
-	maxCookie  = 1 << 8
-	maxURL     = 1 << 11
+	maxTag       = 1 << 10
+	maxBracket   = 1 << 12
+	maxCookie    = 1 << 8
+	maxURL       = 1 << 11
+	maxReference = 1 << 7
 )
 
 // value is where a value is, without its quotes. The label is set when the text
@@ -167,6 +175,7 @@ type value struct {
 
 // valueAfter finds the value behind the separator at s[at].
 func valueAfter(s string, nameStart int, name string, at int) value {
+	s = s[:codeSpanEnd(s, nameStart, name, at)]
 	i := at + 1
 	// "=>", ":=" and "==".
 	for i < len(s) && i < at+3 && strings.IndexByte("=:>", s[i]) >= 0 {
@@ -187,6 +196,9 @@ func valueAfter(s string, nameStart int, name string, at int) value {
 	if start, end, ok := quoted(s, i); ok {
 		return value{start: start, end: end}
 	}
+	if end := referenceEnd(s, i); end > i {
+		return value{start: i, end: end}
+	}
 	if i < len(s) && (s[i] == '{' || s[i] == '[') {
 		end := bracketEnd(s, i)
 		if more := bareEnd(s, end); strings.Trim(s[end:more], ")]}") != "" {
@@ -206,6 +218,9 @@ func valueAfter(s string, nameStart int, name string, at int) value {
 		i++
 	}
 	v := value{start: i, end: bareEnd(s, i)}
+	if end := referenceEnd(s, i); end > i {
+		v.end = end
+	}
 	switch {
 	case strings.EqualFold(scheme, "bearer"):
 		v.label = "bearer"
@@ -216,6 +231,20 @@ func valueAfter(s string, nameStart int, name string, at int) value {
 		v.end = headerEnd(s, nameStart, i)
 	}
 	return v
+}
+
+// codeSpanEnd finds the backtick that closes the code span of a Markdown text in which
+// both the name and its value are, as in `password=x`. It is the end of s when there is no
+// such span.
+func codeSpanEnd(s string, nameStart int, name string, at int) int {
+	if nameStart == 0 || s[nameStart-1] != '`' || s[nameStart+len(name)] == '`' {
+		return len(s)
+	}
+	n := strings.IndexAny(s[at:], "`\r\n")
+	if n < 0 || s[at+n] != '`' || strings.Trim(s[at:at+n], "=:> \t") == "" {
+		return len(s) // the last is `password: `, where the backtick opens the value
+	}
+	return at + n
 }
 
 // afterQuote passes over blanks and an opening quote.
@@ -390,11 +419,64 @@ func tagValue(s string, i int) value {
 	return value{start: i, end: end}
 }
 
-// isLiteral reports whether a value is empty, or only says whether there is one. Masking it would hide that a password is missing, which is worth knowing.
+// referenceEnd finds the end of the ${{ secrets.NAME }}, {{ name }} or ${NAME} that starts
+// at s[i]. It is i when there is none, or when it is only the start of the value.
+func referenceEnd(s string, i int) int {
+	near := s[i:min(len(s), i+maxReference)]
+	closing := "}"
+	if strings.HasPrefix(near, "{{") || strings.HasPrefix(near, "${{") {
+		closing = "}}"
+	} else if !strings.HasPrefix(near, "${") {
+		return i
+	}
+	n := strings.Index(near, closing)
+	if n < 0 {
+		return i
+	}
+	end := i + n + len(closing)
+	if !isReference(s[i:end]) || strings.Trim(s[end:bareEnd(s, end)], ")]}") != "" {
+		return i
+	}
+	return end
+}
+
+// isReference reports whether a value says where a secret is, and not what it is: a
+// template or a variable in braces, or the field or method of an object, as in
+// $config->password.
+//
+// $NAME and <name> are not here. Passwords start with a dollar sign, and people put angle
+// brackets around the real one.
+func isReference(s string) bool {
+	if object, field, ok := strings.Cut(s, "->"); ok {
+		return strings.HasPrefix(object, "$") && isPath(object[1:]) &&
+			!strings.ContainsFunc(field, func(r rune) bool { return !isPathRune(r) && !strings.ContainsRune("->()[]$", r) })
+	}
+	for _, form := range [][2]string{{"${{", "}}"}, {"{{", "}}"}, {"${", "}"}} {
+		if inner, ok := strings.CutPrefix(s, form[0]); ok {
+			inner, ok = strings.CutSuffix(inner, form[1])
+			return ok && isPath(inner)
+		}
+	}
+	return false
+}
+
+// isPath reports whether s is a name such as secrets.API_TOKEN. What looks random is not.
+func isPath(s string) bool {
+	s = strings.TrimSpace(s)
+	return s != "" && !isDigit(s[0]) && !opaque(s) && strings.Trim(s, "._-") != "" &&
+		!strings.ContainsFunc(s, func(r rune) bool { return !isPathRune(r) })
+}
+
+func isPathRune(r rune) bool {
+	return r < utf8.RuneSelf && (isWordByte(byte(r)) || r == '_' || r == '.' || r == '-')
+}
+
+// isLiteral reports whether a value is empty, only says whether there is one, or is
+// hidden already. Masking it would hide that a password is missing, which is worth knowing.
 func isLiteral(s string) bool {
 	switch s {
 	case "null", "nil", "<nil>", "none", "None", "undefined", "true", "false", "True", "False":
 		return true
 	}
-	return strings.TrimSpace(s) == ""
+	return strings.TrimFunc(s, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("*.…•", r) }) == ""
 }

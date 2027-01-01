@@ -59,11 +59,13 @@ func FuzzAValueNeverComesOut(f *testing.F) {
 	r := redact.New()
 	f.Fuzz(func(t *testing.T, value, before, after string) {
 		// The value has to be told from the text around it.
-		if !plainValue.MatchString(value) || strings.Contains(before+after+"«[REDACTED:secret]»password", value) {
+		// Nor is a row of stars or dots a secret.
+		if !plainValue.MatchString(value) || strings.Trim(value, "*.") == "" || strings.Contains(before+after+"«[REDACTED:secret]»password", value) {
 			t.Skip()
 		}
 		for _, form := range []string{
-			"password=" + value + " ", `"db_password": "` + value + `" `, `{\"apiToken\":\"` + value + `\"} `, "<secret>" + value + "</secret>",
+			"password=" + value + " ", "token: " + value + " ", `"db_password": "` + value + `" `, `{\"apiToken\":\"` + value + `\"} `, "<secret>" + value + "</secret>",
+			"`password=" + value + "` ", "password=${USER}" + value + " ", "token: {{ user }}" + value + " ", "Authorization: Bearer {{user}}" + value + " ",
 		} {
 			// A name needs a boundary in front of it, or it is another name.
 			if got := r.String(before + " " + form + after); strings.Contains(got, value) {
